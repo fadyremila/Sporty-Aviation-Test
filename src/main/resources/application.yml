@@ -1,0 +1,82 @@
+spring:
+  application:
+    name: aviation-api-wrapper
+  aop:
+    proxy-target-class: true
+
+server:
+  port: 8080
+  shutdown: graceful
+
+airport-cache:
+  maximum-size: 50000
+  expire-after-write: 7d
+  refresh-after: 6h
+
+aviation-weather:
+  base-url: https://aviationweather.gov
+  airport-path: /api/data/airport
+  user-agent: sportygroup-aviation-wrapper/1.0
+  connect-timeout: 2s
+  read-timeout: 4s
+
+resilience4j:
+  retry:
+    instances:
+      aviationWeather:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - com.sportygroup.aviation.exception.UpstreamServiceException
+        ignore-exceptions:
+          - com.sportygroup.aviation.exception.AirportNotFoundException
+          - com.sportygroup.aviation.exception.UpstreamRateLimitedException
+          - io.github.resilience4j.ratelimiter.RequestNotPermitted
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+
+  circuitbreaker:
+    instances:
+      aviationWeather:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - com.sportygroup.aviation.exception.UpstreamServiceException
+        ignore-exceptions:
+          - com.sportygroup.aviation.exception.AirportNotFoundException
+          - com.sportygroup.aviation.exception.UpstreamRateLimitedException
+
+  ratelimiter:
+    instances:
+      aviationWeather:
+        # Cap our calls to upstream at 95/min — 5/min headroom under their 100/min limit.
+        limit-for-period: 95
+        limit-refresh-period: 1m
+        timeout-duration: 0s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,circuitbreakers,caches,ratelimiters
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.sportygroup.aviation: INFO
